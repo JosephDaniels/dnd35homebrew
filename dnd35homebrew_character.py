@@ -1,0 +1,602 @@
+import os
+import sys
+import csv
+import uuid
+import json
+import tempfile
+from datetime import date, datetime
+
+PROJECT_ROOT = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "..")
+)
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+from models.character.dnd35srd.class_progression import ClassProgression
+from models.character.dnd35srd.character_skills import CharacterSkills
+from models.character.physical_status import PhysicalStatus
+from models.character.dnd35homebrew.mental_status import MentalStatus
+from models.character.dnd35homebrew.reputation import ReputationTracker
+
+"""
+D&D 3.5e Homebrew character sheet.
+
+- Identity fields are stored FLAT (no self.identity object).
+- name = canonical display & preferred name. first/middle/last are parts.
+- Abilities are None until assigned.
+- Validity is explicit: validate() -> (bool, problems).
+- Combat surface via properties; HP lives on physical_status.
+- Atomic save; from_dict migrates old saves (identity dict, full_name).
+"""
+
+ABILITY_KEYS = ("STR", "DEX", "CON", "INT", "WIS", "CHA")
+ABILITY_ATTRS = {
+    "STR": "strength", "DEX": "dexterity", "CON": "constitution",
+    "INT": "intelligence", "WIS": "wisdom", "CHA": "charisma",
+}
+
+_SPECIAL_SKIP = {
+    "class_progression", "skills",
+    "physical_status", "mental_status", "reputation_tracker",
+}
+
+
+class Dnd35HomebrewCharacter:
+    def __init__(self, name=""):
+        # ---------------- identity / generic character ----------------
+        self.character_id = str(uuid.uuid4())
+        self.name = name                # canonical display & preferred name
+        self.first_name = ""
+        self.middle_name = ""
+        self.last_name = ""
+        self.aliases = []
+
+        self.age = None
+        self.gender = ""
+        self.race = ""
+        self.alignment = ""
+        self.background = ""
+        self.homeland = None
+        self.faith = ""
+        self.occupation = ""
+
+        # appearance
+        self.description = ""
+        self.hair_colour = ""
+        self.eye_colour = ""
+        self.skin_colour = ""
+        self.height = None
+        self.weight = None
+        self.build = ""
+        self.notable_marks = ""
+
+        # personality / background
+        self.personality = ""
+        self.personality_traits = ""
+        self.ideals = ""
+        self.bonds = ""
+        self.flaws = ""
+        self.languages_spoken = []
+        self.public_history = ""
+        self.private_history = ""
+        self.history = ""
+
+        # campaign / ownership
+        self.campaign = None
+        self.adoptable = False
+        self.creator_name = ""
+        self.owner_id = None
+
+        # metadata
+        self.tags = []
+        self.playable = True
+        self.is_public = False
+        self.discord_username = ""
+        self.last_login = datetime.now().isoformat()
+        self.date_created = str(date.today())
+        self.date_modified = str(date.today())
+
+        # ---------------- D&D rules ----------------
+        self.ruleset = "3.5e Homebrew"
+        self.hardcore = False
+        self.class_progression = ClassProgression()
+        self.skills = CharacterSkills()
+
+        self.strength = None
+        self.dexterity = None
+        self.constitution = None
+        self.intelligence = None
+        self.wisdom = None
+        self.charisma = None
+
+        self.special_abilities = []
+        self.conditions = []
+
+        # health / status
+        self.is_alive = True
+        self.is_dead = False
+        self._is_dead = False
+        self.physical_status = PhysicalStatus()
+        self.mental_status = MentalStatus()
+
+        # possessions
+        self.body_slots = {
+            "eyes": [], "face": [], "hat": [], "neck": [], "shoulders": [], "chest": [],
+            "upper_undergarment": [], "top": [], "arms": [], "left_wrist": [], "right_wrist": [],
+            "left_hand": [], "right_hand": [], "midsection": [], "waist": [],
+            "bottoms": [], "crotch": [], "left_thigh": [], "right_thigh": [],
+            "knees": [], "left_ankle": [], "right_ankle": [], "left_foot": [], "right_foot": [],
+            "rings": [], "piercings": []
+        }
+
+        # social / history / world
+        self.relationships = {}
+        self.reputation_tracker = ReputationTracker()
+        self.journal = []
+        self.experience_points = 0
+        self.position = {"x": 0, "y": 0}
+        self.world = "ilymnia"
+
+        # simple needs
+        self.hunger = 0
+        self.thirst = 0
+
+    def __repr__(self):
+        cur, mx = self.hp
+        return (f"<player {self.name} HP {int(round(cur))}/{int(round(mx))} "
+                f"AC {self.ac}>")
+
+    # ------------------------------------------------------------------
+    # paths
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _project_root():
+        # character.py lives at models/character/dnd35homebrew/character.py
+        # three levels up reaches the project root
+        return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+
+    @classmethod
+    def _progression_dir(cls):
+        return os.path.join(cls._project_root(), "data", "dnd_classes")
+
+    @classmethod
+    def _character_sheet_dir(cls):
+        return os.path.join(cls._project_root(), "data", "character_sheets")
+
+    # ------------------------------------------------------------------
+    # abilities
+    # ------------------------------------------------------------------
+    def get_ability(self, ability_key):
+        attr = ABILITY_ATTRS.get(ability_key.upper())
+        if attr is None:
+            raise ValueError(f"Unknown ability: {ability_key}")
+        return getattr(self, attr)
+
+    def set_ability(self, ability_key, score):
+        attr = ABILITY_ATTRS.get(ability_key.upper())
+        if attr is None:
+            raise ValueError(f"Unknown ability: {ability_key}")
+        setattr(self, attr, score)
+
+    def ability_mod(self, ability_key):
+        score = self.get_ability(ability_key)
+        return None if score is None else (score - 10) // 2
+
+    # ------------------------------------------------------------------
+    # progression
+    # ------------------------------------------------------------------
+    def total_level(self):
+        return sum(self.class_progression.values())
+
+    def _progression_path(self, class_name):
+        fn = (f"dnd35srd_character_class_progression_"
+              f"{class_name.lower().replace(' ', '_')}.csv")
+        return os.path.join(self._progression_dir(), fn)
+
+    def _load_progression_table(self, class_name, filepath):
+        if not os.path.exists(filepath):
+            raise FileNotFoundError(f"Class progression file not found: {filepath}")
+        table = []
+        with open(filepath, newline='', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                table.append({
+                    "level": int(row["level"]),
+                    "base_attack_bonus": row["base_attack_bonus"],
+                    "fort": int(row["base_fortitude"]),
+                    "ref": int(row["base_reflex"]),
+                    "will": int(row["base_will"]),
+                    "special": [s.strip() for s in row["special"].split(",")] if row["special"] else [],
+                })
+        return table
+
+    def get_base_attack_bonus(self):
+        total = 0
+        for class_name, class_level in self.class_progression.items():
+            table = self._load_progression_table(class_name, self._progression_path(class_name))
+            if class_level < 1 or class_level > len(table):
+                raise ValueError(f"Invalid level {class_level} for {class_name}")
+            bab_str = table[class_level - 1]["base_attack_bonus"]
+            total += int(str(bab_str).split("/")[0])
+        return total
+
+    def get_base_save_bonus(self, save_type):
+        save_columns = {"fortitude": "fort", "fort": "fort",
+                        "reflex": "ref", "ref": "ref", "will": "will"}
+        save_type = save_type.lower()
+        if save_type not in save_columns:
+            raise ValueError(f"Unknown saving throw: {save_type}")
+        column = save_columns[save_type]
+        total = 0
+        for class_name, class_level in self.class_progression.items():
+            table = self._load_progression_table(class_name, self._progression_path(class_name))
+            if class_level < 1 or class_level > len(table):
+                raise ValueError(f"Invalid level {class_level} for {class_name}")
+            total += table[class_level - 1][column]
+        return total
+
+    def get_saving_throw(self, save_type):
+        abilities = {"fortitude": "CON", "fort": "CON",
+                     "reflex": "DEX", "ref": "DEX", "will": "WIS"}
+        save_type = save_type.lower()
+        if save_type not in abilities:
+            raise ValueError(f"Unknown saving throw: {save_type}")
+        ability_key = abilities[save_type]
+        mod = self.ability_mod(ability_key)
+        base = self.get_base_save_bonus(save_type)
+        return {
+            "save_type": save_type,
+            "base_bonus": base,
+            "ability_name": ABILITY_ATTRS[ability_key],
+            "ability_score": self.get_ability(ability_key),
+            "ability_modifier": mod,
+            "total_bonus": None if mod is None else base + mod,
+        }
+
+    def add_class_level(self, class_name, filepath=None):
+        if filepath is None:
+            filepath = self._progression_path(class_name)
+        table = self._load_progression_table(class_name, filepath)
+        current_level = self.class_progression.get(class_name, 0)
+        if current_level >= len(table):
+            print(f"⚠️ No more levels available in {class_name} progression.")
+            return
+        level_data = table[current_level]
+        for s in level_data["special"]:
+            if s not in self.special_abilities:
+                self.special_abilities.append(s)
+        self.class_progression[class_name] = current_level + 1
+        print(f"🍠 {self.name} gained a level in {class_name} "
+              f"(now {self.class_progression[class_name]})")
+
+    # ------------------------------------------------------------------
+    # combat surface
+    # ------------------------------------------------------------------
+    @property
+    def entity_id(self):
+        return self.character_id
+
+    @property
+    def hp_max(self):
+        return getattr(self.physical_status, "max_health", None)
+
+    @hp_max.setter
+    def hp_max(self, value):
+        self.physical_status.max_health = value
+
+    @property
+    def hp_current(self):
+        cur = getattr(self.physical_status, "current_health", None)
+        if cur is None:
+            return None
+        temp = getattr(self.physical_status, "temp_health", 0.0) or 0.0
+        return cur + temp
+
+    @hp_current.setter
+    def hp_current(self, value):
+        self.physical_status.current_health = value
+
+    @property
+    def hp(self):
+        return (self.hp_current, self.hp_max)
+
+    @property
+    def ac(self):
+        dex = self.ability_mod("DEX")
+        return None if dex is None else 10 + dex
+
+    @property
+    def bab(self):
+        return self.get_base_attack_bonus()
+
+    @property
+    def attacks(self):
+        out = []
+        for slot in ("right_hand", "left_hand"):
+            for item in self.body_slots.get(slot, []):
+                if isinstance(item, dict) and "dmg" in item:
+                    out.append({
+                        "name": item.get("name", "Weapon"),
+                        "dmg": item["dmg"],
+                        "bonus": item.get("bonus", 0),
+                    })
+        return out or [{"name": "Unarmed", "dmg": "1d3", "bonus": 0}]
+
+    def is_conscious(self):
+        if not self.is_alive:
+            return False
+        cur = self.hp_current
+        if cur is None:
+            return False
+        nonlethal = getattr(self.physical_status, "nonlethal_damage", 0.0) or 0.0
+        return cur > nonlethal
+
+    def check_dead(self):
+        cur = self.hp_current
+        if cur is None:
+            return False
+        return cur <= -10 or self._is_dead
+
+    def damage(self, amount):
+        if amount <= 0:
+            return
+        temp = getattr(self.physical_status, "temp_health", 0.0) or 0.0
+        cur = getattr(self.physical_status, "current_health", 0.0) or 0.0
+        if temp > 0:
+            absorbed = min(temp, amount)
+            self.physical_status.temp_health = temp - absorbed
+            amount -= absorbed
+        if amount > 0:
+            # floor at -10 (3.5e dead threshold)
+            self.physical_status.current_health = max(-10, cur - amount)
+
+        cur_now = self.hp_current
+        if cur_now <= 0:
+            self.is_alive = False
+            self._is_dead = True
+            self.remove_condition("wounded")
+            self.add_condition("dying")
+        elif cur_now <= (self.hp_max or 0) // 2:
+            self.add_condition("wounded")
+
+    def heal(self, amount):
+        if amount <= 0:
+            return
+        cur = getattr(self.physical_status, "current_health", 0.0) or 0.0
+        mx = self.hp_max or 0
+        new_cur = min(mx, cur + amount)
+        self.physical_status.current_health = new_cur
+        if new_cur > 0:
+            self.is_alive = True
+            self._is_dead = False
+            self.remove_condition("dying")
+            if new_cur <= mx // 2:
+                self.add_condition("wounded")
+            else:
+                self.remove_condition("wounded")
+
+
+
+    # ------------------------------------------------------------------
+    # conditions / equipment
+    # ------------------------------------------------------------------
+    def add_condition(self, cond):
+        if cond not in self.conditions:
+            self.conditions.append(cond)
+
+    def remove_condition(self, cond):
+        if cond in self.conditions:
+            self.conditions.remove(cond)
+
+    def has_condition(self, cond):
+        return cond in self.conditions
+
+    def equip(self, item, slot):
+        if slot not in self.body_slots:
+            raise ValueError(f"Unknown slot: {slot}")
+        self.body_slots[slot].append(item)
+
+    def unequip(self, slot, item_name=None):
+        if slot not in self.body_slots:
+            raise ValueError(f"Unknown slot: {slot}")
+        if item_name is None:
+            return self.body_slots[slot].pop() if self.body_slots[slot] else None
+        for i, it in enumerate(self.body_slots[slot]):
+            if (isinstance(it, dict) and it.get("name") == item_name) or it == item_name:
+                return self.body_slots[slot].pop(i)
+        return None
+
+    # ------------------------------------------------------------------
+    # status / summary
+    # ------------------------------------------------------------------
+
+    def get_status(self):
+        cur, mx = self.hp
+        cur_s = int(round(cur)) if cur is not None else None
+        mx_s = int(round(mx)) if mx is not None else None
+        conds = ", ".join(self.conditions) if self.conditions else "none"
+        return (f"{self.name} | Level {self.total_level()} | "
+                f"STR {self.strength}, DEX {self.dexterity}, CON {self.constitution}, "
+                f"INT {self.intelligence}, WIS {self.wisdom}, CHA {self.charisma} | "
+                f"HP {cur_s}/{mx_s} | AC {self.ac} | BAB {self.bab} | "
+                f"Conditions: {conds}")
+
+    def to_combat_summary(self):
+        cur, mx = self.hp
+        cur_s = int(round(cur)) if cur is not None else None
+        mx_s = int(round(mx)) if mx is not None else None
+        return {
+            "name": self.name,
+            "race": self.race,
+            "level": self.total_level(),
+            "hp": f"{cur_s}/{mx_s}",
+            "ac": self.ac,
+            "bab": self.bab,
+            "conditions": list(self.conditions),
+            "attacks": [a["name"] for a in self.attacks],
+        }
+
+    # ------------------------------------------------------------------
+    # validity
+    # ------------------------------------------------------------------
+    def validate(self):
+        problems = []
+
+        for key in ABILITY_KEYS:
+            val = self.get_ability(key)
+            if val is None:
+                problems.append(f"Ability {key} is unassigned")
+            elif not isinstance(val, int):
+                problems.append(f"Ability {key} must be an int, got {type(val).__name__}")
+
+        if not self.class_progression:
+            problems.append("No class levels assigned")
+        else:
+            for class_name, level in self.class_progression.items():
+                if not isinstance(level, int) or level < 1:
+                    problems.append(f"Invalid level {level!r} for {class_name}")
+                else:
+                    path = self._progression_path(class_name)
+                    if not os.path.exists(path):
+                        problems.append(f"Progression CSV missing for {class_name}: {path}")
+
+        if self.hp_max is None:
+            problems.append("hp_max unset (physical_status.max_health)")
+        elif not isinstance(self.hp_max, (int, float)) or self.hp_max <= 0:
+            problems.append(f"hp_max must be positive, got {self.hp_max!r}")
+
+        if self.hp_current is None:
+            problems.append("hp_current unset (physical_status.current_health)")
+        elif isinstance(self.hp_current, (int, float)) and self.hp_max:
+            if self.hp_current > self.hp_max:
+                problems.append("hp_current exceeds hp_max")
+
+        if self.class_progression:
+            try:
+                self.get_base_attack_bonus()
+            except Exception as e:
+                problems.append(f"BAB calculation failed: {e}")
+
+        for slot, items in self.body_slots.items():
+            if not isinstance(items, list):
+                problems.append(f"Slot {slot} is not a list")
+                continue
+            for it in items:
+                if isinstance(it, dict) and "dmg" in it and not isinstance(it["dmg"], str):
+                    problems.append(f"Slot {slot} item has non-string dmg")
+
+        return (len(problems) == 0, problems)
+
+    def is_valid(self):
+        return self.validate()[0]
+
+    # ------------------------------------------------------------------
+    # save / load (atomic)
+    # ------------------------------------------------------------------
+    def save_to_json(self, filepath=None):
+        self.date_modified = str(date.today())
+
+        if filepath is None:
+            d = self._character_sheet_dir()
+            os.makedirs(d, exist_ok=True)
+            filepath = os.path.join(d, self.name.lower().replace(" ", "_") + ".json")
+        else:
+            os.makedirs(os.path.dirname(os.path.abspath(filepath)), exist_ok=True)
+
+        special = _SPECIAL_SKIP | {"relationships"}
+        data = {k: v for k, v in self.__dict__.items() if k not in special}
+        data["class_progression"] = self.class_progression.to_dict()
+        data["skills"] = self.skills.to_dict()
+        data["physical_status"] = self.physical_status.__dict__
+        data["mental_status"] = self.mental_status.__dict__
+        data["reputation_tracker"] = self.reputation_tracker.reputations
+        data["relationships"] = self.relationships
+
+        tmp = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8",
+                dir=os.path.dirname(os.path.abspath(filepath)),
+                suffix=".tmp", delete=False
+            ) as f:
+                tmp = f.name
+                json.dump(data, f, indent=4, ensure_ascii=False, default=str)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, filepath)
+        except Exception:
+            if tmp and os.path.exists(tmp):
+                os.remove(tmp)
+            raise
+        return filepath
+
+    @classmethod
+    def from_json(cls, filepath):
+        with open(filepath, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return cls.from_dict(data)
+
+    @classmethod
+    def from_dict(cls, data):
+        data = data.copy()
+
+        # --- migrate old saves ---
+        identity = data.pop("identity", None)
+        if isinstance(identity, dict):
+            for k, v in identity.items():
+                data.setdefault(k, v)
+
+        old_full = data.pop("full_name", None)
+        if old_full and not data.get("name"):
+            data["name"] = old_full
+
+        character = cls(data.get("name", "Unnamed Character"))
+
+        for key, value in data.items():
+            if key in _SPECIAL_SKIP:
+                continue
+            setattr(character, key, value)
+
+        if isinstance(data.get("class_progression"), dict):
+            prog = ClassProgression()
+            if hasattr(prog, "from_dict"):
+                prog = ClassProgression.from_dict(data["class_progression"])
+            else:
+                prog.__dict__.update(data["class_progression"])
+            character.class_progression = prog
+
+        if isinstance(data.get("skills"), dict):
+            sk = CharacterSkills()
+            if hasattr(sk, "from_dict"):
+                sk = CharacterSkills.from_dict(data["skills"])
+            else:
+                sk.__dict__.update(data["skills"])
+            character.skills = sk
+
+        if isinstance(data.get("physical_status"), dict):
+            for k, v in data["physical_status"].items():
+                setattr(character.physical_status, k, v)
+
+        if isinstance(data.get("mental_status"), dict):
+            for k, v in data["mental_status"].items():
+                setattr(character.mental_status, k, v)
+
+        if isinstance(data.get("reputation_tracker"), dict):
+            character.reputation_tracker.reputations = data["reputation_tracker"]
+
+        if "is_dead" in data:
+            character._is_dead = bool(data["is_dead"])
+
+        return character
+
+    @staticmethod
+    def upgrade_schema(data):
+        defaults = Dnd35HomebrewCharacter().__dict__.copy()
+        for k in ("identity", "physical_status", "mental_status",
+                  "class_progression", "skills", "reputation_tracker"):
+            defaults.pop(k, None)
+        for k, v in defaults.items():
+            if k not in data:
+                data[k] = v.to_dict() if hasattr(v, "to_dict") else v
+        data.setdefault("journal", [])
+        return data
