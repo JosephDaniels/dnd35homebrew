@@ -256,18 +256,28 @@ class Dnd35HomebrewCharacter:
     def add_class_level(self, class_name, filepath=None):
         if filepath is None:
             filepath = self._progression_path(class_name)
+
         table = self._load_progression_table(class_name, filepath)
+
         current_level = self.class_progression.get(class_name, 0)
+
         if current_level >= len(table):
             print(f"⚠️ No more levels available in {class_name} progression.")
             return
+
         level_data = table[current_level]
-        for s in level_data["special"]:
-            if s not in self.special_abilities:
-                self.special_abilities.append(s)
-        self.class_progression[class_name] = current_level + 1
-        print(f"🍠 {self.name} gained a level in {class_name} "
-              f"(now {self.class_progression[class_name]})")
+
+        for special in level_data["special"]:
+            if special not in self.special_abilities:
+                self.special_abilities.append(special)
+
+        new_level = current_level + 1
+        self.class_progression.set_level(class_name, new_level)
+
+        print(
+            f"🍠 {self.name} gained a level in {class_name} "
+            f"(now {new_level})"
+        )
 
     # ------------------------------------------------------------------
     # combat surface
