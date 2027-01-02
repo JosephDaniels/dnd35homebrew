@@ -21,9 +21,17 @@ def reload(char, tmp_path):
     return Dnd35HomebrewCharacter.from_json(char.save_to_json(str(tmp_path / "c.json")))
 
 
-def test_zero_hp_is_disabled_not_dead(hero):
+def test_zero_hp_is_unconscious_not_dead(hero):
     hero.damage(hero.hp_max)
-    assert hero.has_condition("disabled") and hero.is_alive and hero.is_conscious()
+    assert hero.has_condition("unconscious") and hero.is_alive
+    assert not hero.is_conscious() and not hero.has_condition("dying")
+
+
+def test_minus_ten_is_dead(hero):
+    hero.damage(hero.hp_max + 9)
+    assert hero.is_alive and hero.has_condition("dying")
+    hero.damage(1)
+    assert hero.is_dead
 
 
 def test_healing_does_not_raise_the_dead(hero, tmp_path):
@@ -117,3 +125,10 @@ def test_untouched_form_changes_nothing(hero):
 def test_adult_stats_are_zero_for_minors(hero):
     form.apply_form(hero, {"age": "12"})
     assert hero.physical_status.libido == 0 and hero.mental_status.arousal == 0
+
+
+def test_old_save_with_nulls_and_lists_loads():
+    char = Dnd35HomebrewCharacter.from_dict(
+        {"name": None, "ruleset": None, "identity": {"ideals": ["Honor", "Peace"]}})
+    assert char.name == "Unnamed Character" and char.ruleset == "3.5e Homebrew"
+    assert char.ideals == "Honor, Peace"

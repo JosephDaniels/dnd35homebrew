@@ -70,6 +70,10 @@ class CharacterEditorWindow(tk.Toplevel):
         elif kind == "yes/no/unset":
             holder = tk.StringVar(value=value)
             widget = ttk.Combobox(parent, textvariable=holder, values=["Unset", "Yes", "No"], state="readonly")
+        elif path == "ruleset":
+            holder = tk.StringVar(value=value)
+            choices = list(dict.fromkeys([value, "3.5e Homebrew"]))
+            widget = ttk.Combobox(parent, textvariable=holder, values=choices, state="readonly")
         else:
             holder = tk.StringVar(value=value)
             widget = ttk.Entry(parent, textvariable=holder, width=45)

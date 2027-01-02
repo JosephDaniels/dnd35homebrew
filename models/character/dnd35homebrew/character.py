@@ -358,7 +358,7 @@ class Dnd35HomebrewCharacter:
         if self.is_dead or cur is None:
             return False
         nonlethal = getattr(self.physical_status, "nonlethal_damage", 0.0) or 0.0
-        return cur >= 0 and nonlethal <= cur
+        return cur > 0 and nonlethal <= cur
 
     def check_dead(self):
         cur = self.hp_current
@@ -393,20 +393,20 @@ class Dnd35HomebrewCharacter:
         self.update_health_state()
 
     def update_health_state(self):
-        """3.5e: 0 is disabled, -1 to -9 is dying, -10 is dead."""
+        """0 is unconscious, -1 to -9 is unconscious and dying, -10 is dead."""
         cur = getattr(self.physical_status, "current_health", None)
         if cur is None:
             return
-        for cond in ("wounded", "disabled", "dying"):
+        for cond in ("wounded", "unconscious", "dying"):
             self.remove_condition(cond)
         if cur <= DEATH_HP:
             self.is_dead = True
         if self.is_dead:
             return
-        if cur < 0:
-            self.add_condition("dying")
-        elif cur == 0:
-            self.add_condition("disabled")
+        if cur <= 0:
+            self.add_condition("unconscious")
+            if cur < 0:
+                self.add_condition("dying")
         elif cur <= (self.hp_max or 0) // 2:
             self.add_condition("wounded")
 
@@ -628,6 +628,14 @@ class Dnd35HomebrewCharacter:
         if isinstance(identity, dict):
             for k, v in identity.items():
                 data.setdefault(k, v)
+
+        # Older saves can hold nulls or lists where the sheet expects text.
+        for key in ("name", "ruleset"):
+            if data.get(key) is None:
+                data.pop(key, None)
+        for key in ("personality_traits", "ideals", "bonds", "flaws"):
+            if isinstance(data.get(key), list):
+                data[key] = ", ".join(str(v) for v in data[key])
 
         old_full = data.pop("full_name", None)
         if old_full and not data.get("name"):

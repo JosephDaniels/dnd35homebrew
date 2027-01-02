@@ -8,6 +8,33 @@ from tkinter import ttk, messagebox
 from models.character.dnd35homebrew.character import Dnd35HomebrewCharacter
 from utils.dnd35_homebrew_character_creator.ui.character_editor_window import CharacterEditorWindow
 from utils.dnd35_homebrew_character_creator.ui.character_recovery_window import CharacterRecoveryWindow
+def read_summary(file_path):
+    """One row of the list. Damaged files are listed too, so they can be repaired."""
+    try:
+        with file_path.open("r", encoding="utf-8") as file:
+            data = json.load(file)
+        identity = data.get("identity") or {}
+        progression = data.get("class_progression") or {}
+        levels = {n: lv for n, lv in progression.items() if isinstance(lv, int) and lv > 0}
+        class_names = [n.title() for n in levels] or [
+            str(n).title() for n in data.get("character_class") or []
+            if n and str(n).lower() != "none"
+        ]
+        return {
+            "path": file_path,
+            "name": str(data.get("name") or identity.get("name")
+                        or data.get("full_name") or file_path.stem),
+            "race": data.get("race") or identity.get("race") or "N/A",
+            "class": ", ".join(class_names) or "Generic",
+            "level": sum(levels.values()) or "N/A",
+            "ruleset": data.get("ruleset") or "Unknown",
+        }
+    except (OSError, ValueError, AttributeError, TypeError) as error:
+        print(f"Could not read {file_path.name}: {error}")
+        return {"path": file_path, "name": file_path.stem, "race": "N/A",
+                "class": "N/A", "level": "N/A", "ruleset": "Damaged file"}
+
+
 class CharacterSelectionWindow(tk.Toplevel):
 
     CHARACTERS_PER_PAGE = 10
@@ -170,51 +197,7 @@ class CharacterSelectionWindow(tk.Toplevel):
         print(f"Found {len(json_files)} JSON character files.")
 
         for file_path in json_files:
-            try:
-                with file_path.open("r", encoding="utf-8") as file:
-                    data = json.load(file)
-
-                identity = data.get("identity", {})
-
-                progression = data.get("class_progression", {})
-
-                if isinstance(progression, dict):
-                    class_names = [
-                        name.title()
-                        for name, level in progression.items()
-                        if isinstance(level, int) and level > 0
-                    ]
-                    total_level = sum(
-                        level for level in progression.values()
-                        if isinstance(level, int) and level > 0
-                    )
-                else:
-                    class_names = []
-                    total_level = 0
-
-                # Fall back to the older character_class field.
-                if not class_names:
-                    old_classes = data.get("character_class", [])
-                    class_names = [
-                        str(name).title()
-                        for name in old_classes
-                        if name and str(name).lower() != "none"
-                    ]
-
-                self.characters.append({
-                    "path": file_path,
-                    "name": data.get(
-                        "name",
-                        identity.get("name", file_path.stem)
-                    ),
-                    "race": data.get("race") or identity.get("race") or "N/A",
-                    "class": ", ".join(class_names) if class_names else "Generic",
-                    "level": total_level if total_level else "N/A",
-                    "ruleset": data.get("ruleset") or "Unknown"
-                })
-
-            except (json.JSONDecodeError, OSError, AttributeError) as error:
-                print(f"Could not read {file_path.name}: {error}")
+            self.characters.append(read_summary(file_path))
 
         # Sort alphabetically.
         self.characters.sort(key=lambda character: character["name"].lower())
@@ -449,8 +432,11 @@ class CharacterSelectionWindow(tk.Toplevel):
 
         file_path = character_data["path"]
 
-        # Ask the user which loader to attempt.
-        selected_ruleset = self.choose_ruleset(detected_ruleset)
+        # Damaged files can only be repaired; otherwise ask which loader to use.
+        if detected_ruleset == "damaged file":
+            selected_ruleset = "Character Recovery"
+        else:
+            selected_ruleset = self.choose_ruleset(detected_ruleset)
 
         if selected_ruleset is None:
             return

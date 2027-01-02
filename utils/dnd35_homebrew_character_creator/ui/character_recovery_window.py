@@ -122,25 +122,23 @@ class CharacterRecoveryWindow(tk.Toplevel):
     def load_file(self):
 
         try:
-            with self.file_path.open("r", encoding="utf-8") as file:
-                data = json.load(file)
+            text = self.file_path.read_text(encoding="utf-8", errors="replace")
+        except OSError as error:
+            messagebox.showerror("Load Error", f"Could not read character file:\n\n{error}", parent=self)
+            return
 
-            formatted_json = json.dumps(
-                data,
-                indent=4,
-                ensure_ascii=False
-            )
-
-            self.json_editor.delete("1.0", tk.END)
-            self.json_editor.insert("1.0", formatted_json)
-
-        except (OSError, json.JSONDecodeError) as error:
-
-            messagebox.showerror(
-                "Load Error",
-                f"Could not read character file:\n\n{error}",
+        try:
+            text = json.dumps(json.loads(text), indent=4, ensure_ascii=False)
+        except json.JSONDecodeError as error:
+            messagebox.showwarning(
+                "Damaged File",
+                f"There is a JSON error on line {error.lineno}:\n\n{error.msg}\n\n"
+                "The file is shown as-is so you can fix it.",
                 parent=self
             )
+
+        self.json_editor.delete("1.0", tk.END)
+        self.json_editor.insert("1.0", text)
 
     def get_json_data(self):
 

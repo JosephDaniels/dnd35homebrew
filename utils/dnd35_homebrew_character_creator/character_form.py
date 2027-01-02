@@ -276,7 +276,8 @@ def apply_form(character, values):
 
     if "class_progression" in new:
         _add_class_features(character, old_levels)
-    if "physical_status.current_health" in new or "is_dead" in new:
+    health = ("physical_status.current_health", "physical_status.max_health", "is_dead")
+    if any(path in new for path in health):
         character.update_health_state()
     character.enforce_age_limits()
 
