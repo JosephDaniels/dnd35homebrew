@@ -36,7 +36,9 @@ TABS = {
     + _fields("long", "notable_marks", "description"),
 
     "Personality": _fields("text", "personality_traits", "ideals", "bonds", "flaws")
-    + _fields("long", "personality", "public_history", "private_history", "history"),
+    + _fields("long", "personality")
+    + [("Public Backstory (anyone can see)", "public_backstory", "long"),
+       ("Private Backstory (you and the DM)", "private_backstory", "long")],
 
     "Abilities": _fields("int?", "strength", "dexterity", "constitution",
                          "intelligence", "wisdom", "charisma")
@@ -52,8 +54,7 @@ TABS = {
     + [("Conditions (one per line)", "conditions", "lines")]
     + _fields("float", "physical_status.hunger", "physical_status.thirst",
               "physical_status.stamina", "physical_status.bladder",
-              "physical_status.sleep", "physical_status.libido")
-    + [("Simple hunger", "hunger", "float"), ("Simple thirst", "thirst", "float")],
+              "physical_status.sleep", "physical_status.libido"),
 
     "Mind": _fields("float", *[f"mental_status.{bar}" for bar in
                                MentalStatus.POSITIVE_BARS

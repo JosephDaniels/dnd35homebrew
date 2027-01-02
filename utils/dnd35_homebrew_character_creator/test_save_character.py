@@ -31,8 +31,8 @@ def test_character():
     char.xp = 3200
 
     char.description = "A fierce warrior with a shadowy past."
-    char.public_history = "Known for slaying the Scaled Wyrm of Karthuun."
-    char.private_history = "Actually raised by monks who trained her in secret arts."
+    char.public_backstory = "Known for slaying the Scaled Wyrm of Karthuun."
+    char.private_backstory = "Actually raised by monks who trained her in secret arts."
 
     print("🎯 Stats and modifiers:")
     for attr in ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma']:
@@ -56,8 +56,8 @@ def test_character():
 
     print("\n✅ Verifying description and history files loaded correctly:")
     print("  Description:", loaded.description)
-    print("  Public History:", loaded.public_history)
-    print("  Private History:", loaded.private_history)
+    print("  Public Backstory:", loaded.public_backstory)
+    print("  Private Backstory:", loaded.private_backstory)
 
     print("\n⚠️ Testing edge case: save without name")
     try:

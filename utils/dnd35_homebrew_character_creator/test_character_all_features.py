@@ -25,8 +25,8 @@ char.identity.homeland = "Unknown"
 char.identity.occupation = "Explorer"
 char.identity.languages_spoken = ["Common", "Elvish"]
 char.identity.description = "A wanderer with mysterious origins."
-char.identity.public_history = "Helped liberate a small village."
-char.identity.private_history = "Is searching for their lost sibling."
+char.identity.public_backstory = "Helped liberate a small village."
+char.identity.private_backstory = "Is searching for their lost sibling."
 char.identity.notable_marks = "Scar across right cheek."
 
 # Load class progression (adjust paths as needed)

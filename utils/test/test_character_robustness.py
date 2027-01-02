@@ -132,3 +132,13 @@ def test_old_save_with_nulls_and_lists_loads():
         {"name": None, "ruleset": None, "identity": {"ideals": ["Honor", "Peace"]}})
     assert char.name == "Unnamed Character" and char.ruleset == "3.5e Homebrew"
     assert char.ideals == "Honor, Peace"
+
+
+def test_old_history_fields_move_to_backstory():
+    char = Dnd35HomebrewCharacter.from_dict(
+        {"name": "Old", "public_history": "seen", "private_history": "secret",
+         "history": "notes", "hunger": 3, "thirst": 4})
+    assert char.public_backstory == "seen"
+    assert char.private_backstory == "secret\n\nnotes"
+    for gone in ("public_history", "private_history", "history", "hunger", "thirst"):
+        assert not hasattr(char, gone)

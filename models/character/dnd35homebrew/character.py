@@ -89,9 +89,8 @@ class Dnd35HomebrewCharacter:
         self.bonds = ""
         self.flaws = ""
         self.languages_spoken = []
-        self.public_history = ""
-        self.private_history = ""
-        self.history = ""
+        self.public_backstory = ""   # anyone can see this
+        self.private_backstory = ""  # only the player and the DM should see this
 
         # campaign / ownership
         self.campaign = None
@@ -148,9 +147,6 @@ class Dnd35HomebrewCharacter:
         self.position = {"x": 0, "y": 0}
         self.world = "ilymnia"
 
-        # simple needs
-        self.hunger = 0
-        self.thirst = 0
 
     def __repr__(self):
         cur, mx = self.hp
@@ -641,6 +637,11 @@ class Dnd35HomebrewCharacter:
         if old_full and not data.get("name"):
             data["name"] = old_full
 
+        cls._migrate_backstory(data)
+        # Hunger and thirst live on physical_status only.
+        data.pop("hunger", None)
+        data.pop("thirst", None)
+
         character = cls(data.get("name", "Unnamed Character"))
 
         # Old saves carried three life/death flags; is_dead is now the only one.
@@ -697,6 +698,19 @@ class Dnd35HomebrewCharacter:
             character.is_dead = True
 
         return character
+
+    @staticmethod
+    def _migrate_backstory(data):
+        """Move old history fields to the backstory fields without losing text."""
+        public = data.pop("public_history", None)
+        if public and not data.get("public_backstory"):
+            data["public_backstory"] = public
+        # Plain "history" had no stated audience, so it is kept private.
+        private = [data.get("private_backstory"), data.pop("private_history", None),
+                   data.pop("history", None)]
+        private = "\n\n".join(str(text) for text in private if text)
+        if private:
+            data["private_backstory"] = private
 
     @staticmethod
     def _parse_old_reputation(faction, value):
