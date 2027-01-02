@@ -15,6 +15,9 @@ from models.character.dnd35srd.character_skills import CharacterSkills
 # Set automatically, shown read-only.
 AUTOMATIC = ("character_id", "date_created", "date_modified", "last_login")
 
+# Set by the game engine, so not part of the sheet.
+ENGINE = ("position",)
+
 # Only editable for characters aged 18 or over.
 ADULT_ONLY = ("physical_status.libido", "mental_status.arousal")
 
@@ -28,7 +31,8 @@ TABS = {
     + _fields("list", "aliases")
     + _fields("int?", "age")
     + _fields("text", "gender", "race", "alignment", "background", "homeland",
-              "faith", "occupation")
+              "faith")
+    + [("Job", "occupation", "text")]
     + _fields("list", "languages_spoken"),
 
     "Appearance": _fields("text", "hair_colour", "eye_colour", "skin_colour",
@@ -67,8 +71,7 @@ TABS = {
               ("Reputation (faction: -100 to 100)", "reputation_tracker", "reputation"),
               ("Faction rivals (faction: rival, rival)", "faction_relations", "rivals"),
               ("Journal (one entry per line)", "journal", "lines")]
-    + _fields("text", "world")
-    + [("Position X", "position.x", "float"), ("Position Y", "position.y", "float")],
+    + _fields("text", "world"),
 
     "Game": _fields("text", "ruleset", "campaign", "creator_name", "owner_id",
                     "discord_username")
@@ -268,6 +271,8 @@ def apply_form(character, values):
     new = dict(changes)
     if "name" in new and not new["name"]:
         raise ValueError("Character name cannot be empty.")
+    if "occupation" in new and not new["occupation"]:
+        raise ValueError("Every character needs a job.")
     if new.get("age") is not None and new["age"] < 0:
         raise ValueError("Age cannot be negative.")
 

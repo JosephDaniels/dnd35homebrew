@@ -53,6 +53,49 @@ DEATH_HP = -10
 ADULT_AGE = 18
 
 
+def describe_appearance(race="", gender="", age=None, height="", weight="", build="",
+                        skin_colour="", hair_colour="", eye_colour="", notable_marks=""):
+    """Combine the physical features into a short description. Blanks are skipped."""
+    def clean(value):
+        return str(value if value is not None else "").strip()
+
+    sentences = []
+    who = " ".join(v for v in (clean(gender), clean(race)) if v)
+    if clean(age):
+        who = f"{who}, age {clean(age)}" if who else f"Age {clean(age)}"
+    if who:
+        sentences.append(who)
+
+    body = []
+    if clean(build):
+        body.append(f"{clean(build).lower()} build")
+    if clean(height):
+        body.append(f"height {clean(height)}")
+    if clean(weight):
+        body.append(f"weight {clean(weight)}")
+    if body:
+        sentences.append(", ".join(body))
+
+    colouring = []
+    if clean(skin_colour):
+        colouring.append(f"{clean(skin_colour).lower()} skin")
+    hair = clean(hair_colour).lower()
+    if hair:
+        colouring.append("a bald head" if hair == "bald" else f"{hair} hair")
+    eyes = clean(eye_colour).lower()
+    if eyes:
+        colouring.append("heterochromia" if eyes == "heterochromia" else f"{eyes} eyes")
+    if len(colouring) > 1:
+        colouring = [", ".join(colouring[:-1]) + " and " + colouring[-1]]
+    sentences += colouring
+
+    marks = clean(notable_marks).rstrip(".")
+    if marks:
+        sentences.append(f"Notable marks: {marks}")
+
+    return " ".join(s[0].upper() + s[1:] + "." for s in sentences)
+
+
 class Dnd35HomebrewCharacter:
     def __init__(self, name=""):
         # ---------------- identity / generic character ----------------
@@ -413,6 +456,11 @@ class Dnd35HomebrewCharacter:
         if not classes or classes[0] not in HIT_DICE or con is None:
             return None
         return max(1, HIT_DICE[classes[0]] + con)
+
+    def auto_describe(self):
+        return describe_appearance(
+            self.race, self.gender, self.age, self.height, self.weight, self.build,
+            self.skin_colour, self.hair_colour, self.eye_colour, self.notable_marks)
 
     def set_starting_hp(self):
         hp = self.starting_hp()

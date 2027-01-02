@@ -1,7 +1,9 @@
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from models.character.dnd35homebrew.character import describe_appearance
 from utils.dnd35_homebrew_character_creator import character_form as form
+from utils.dnd35_homebrew_character_creator.ui.character_options import JOBS
 
 MULTILINE = {"long", "lines", "skills", "skill_abilities", "mapping", "reputation", "rivals"}
 
@@ -70,6 +72,9 @@ class CharacterEditorWindow(tk.Toplevel):
         elif kind == "yes/no/unset":
             holder = tk.StringVar(value=value)
             widget = ttk.Combobox(parent, textvariable=holder, values=["Unset", "Yes", "No"], state="readonly")
+        elif path == "occupation":
+            holder = tk.StringVar(value=value)
+            widget = ttk.Combobox(parent, textvariable=holder, values=JOBS, width=43)
         elif path == "ruleset":
             holder = tk.StringVar(value=value)
             choices = list(dict.fromkeys([value, "3.5e Homebrew"]))
@@ -82,6 +87,18 @@ class CharacterEditorWindow(tk.Toplevel):
             widget.configure(state="disabled")
         widget.grid(row=row, column=1, sticky="w", padx=8, pady=4)
         self.widgets[path] = (kind, holder)
+        if path == "description":
+            ttk.Button(parent, text="Auto Describe", command=self.auto_describe).grid(
+                row=row, column=2, sticky="n", padx=4, pady=4)
+
+    def auto_describe(self):
+        values = self.values()
+        text = describe_appearance(**{name: values[name] for name in (
+            "race", "gender", "age", "height", "weight", "build",
+            "skin_colour", "hair_colour", "eye_colour", "notable_marks")})
+        box = self.widgets["description"][1]
+        box.delete("1.0", tk.END)
+        box.insert("1.0", text)
 
     def scroll(self, event):
         if isinstance(event.widget, tk.Text):

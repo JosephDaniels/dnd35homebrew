@@ -3,6 +3,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 from models.character.races import ALL_CHARACTER_RACES
+from utils.dnd35_homebrew_character_creator.ui.character_options import JOBS
 from models.character.dnd35homebrew.character import Dnd35HomebrewCharacter
 from utils.dnd35_homebrew_character_creator.ui.roll_or_pointbuy import Roll_or_Point_Buy_Prompt
 
@@ -13,7 +14,7 @@ class ClassRaceGenderWindow(tk.Toplevel):
         super().__init__(master)
         self.master = master
         self.full_name = full_name
-        self.title("Choose Class, Race, and Gender")
+        self.title("Class, Race, Gender, Age and Job")
         self.minsize(450, 300)
         self.configure(bg="#1e1e1e")
 
@@ -45,6 +46,14 @@ class ClassRaceGenderWindow(tk.Toplevel):
         self.gender_combo.current(0)
         self.gender_combo.pack()
 
+        self.age_var = tk.StringVar()
+        tk.Label(self, text="Enter your age:", bg="#1e1e1e", fg="white").pack(pady=(10, 0))
+        tk.Entry(self, textvariable=self.age_var, width=10, justify="center").pack()
+
+        self.job_var = tk.StringVar()
+        tk.Label(self, text="Choose your job (or type your own):", bg="#1e1e1e", fg="white").pack(pady=(10, 0))
+        ttk.Combobox(self, textvariable=self.job_var, values=JOBS, width=30).pack()
+
         tk.Button(self, text="Continue", command=self.finish).pack(pady=20)
 
     def get_class_names(self):
@@ -66,7 +75,18 @@ class ClassRaceGenderWindow(tk.Toplevel):
             messagebox.showerror("Error", "Please choose a class.")
             return
 
+        age = self.age_var.get().strip()
+        if not age.isdecimal() or int(age) < 1:
+            messagebox.showerror("Error", "Please enter your age as a whole number.", parent=self)
+            return
+        job = self.job_var.get().strip()
+        if not job:
+            messagebox.showerror("Error", "Please choose a job.", parent=self)
+            return
+
         char = Dnd35HomebrewCharacter(self.full_name)
+        char.age = int(age)
+        char.occupation = job
         parts = self.full_name.replace(",", " ").split()
         char.first_name = parts[0]
         char.last_name = parts[-1] if len(parts) > 1 else ""

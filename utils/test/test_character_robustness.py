@@ -81,7 +81,7 @@ def test_form_covers_every_saved_field(hero, tmp_path):
     with open(hero.save_to_json(str(tmp_path / "c.json"))) as f:
         saved = json.load(f)
     paths = {path for fields in form.tabs_for(hero).values() for _, path, _ in fields}
-    covered = {p.split(".")[0] for p in paths} | set(form.AUTOMATIC) | {"is_alive"}
+    covered = {p.split(".")[0] for p in paths} | set(form.AUTOMATIC) | set(form.ENGINE) | {"is_alive"}
     assert set(saved) - covered == set()
     for group in ("physical_status", "mental_status"):
         assert {f"{group}.{k}" for k in saved[group]} <= paths
@@ -142,3 +142,20 @@ def test_old_history_fields_move_to_backstory():
     assert char.private_backstory == "secret\n\nnotes"
     for gone in ("public_history", "private_history", "history", "hunger", "thirst"):
         assert not hasattr(char, gone)
+
+
+def test_auto_describe_combines_features():
+    char = Dnd35HomebrewCharacter("D")
+    char.race, char.gender, char.age = "Dwarf", "Female", 30
+    char.height, char.build, char.hair_colour = "4ft", "Stocky", "Bald"
+    char.eye_colour, char.notable_marks = "Green", "scarred chin."
+    assert char.auto_describe() == (
+        "Female Dwarf, age 30. Stocky build, height 4ft. A bald head and green eyes. "
+        "Notable marks: scarred chin.")
+    assert Dnd35HomebrewCharacter("E").auto_describe() == ""
+
+
+def test_job_cannot_be_cleared(hero):
+    hero.occupation = "Baker"
+    with pytest.raises(ValueError):
+        form.apply_form(hero, {"occupation": ""})
