@@ -9,7 +9,7 @@ class CharacterEditorWindow(tk.Toplevel):
         super().__init__(master)
 
         self.character = character
-        self.identity = getattr(character, "identity", None)
+        self.identity = character  # fields are stored flat on the character
 
         self.title(f"Editing {getattr(character, 'name', 'Character')}")
         self.geometry("850x700")
@@ -421,34 +421,20 @@ class CharacterEditorWindow(tk.Toplevel):
             else:
                 self.identity.age = None
 
-            # List fields
-            list_fields = [
-                "Personality Traits",
-                "Ideals",
-                "Bonds",
-                "Flaws",
-                "Languages Spoken",
+            # Text fields
+            for label, attribute in {
+                "Personality Traits": "personality_traits",
+                "Ideals": "ideals",
+                "Bonds": "bonds",
+                "Flaws": "flaws",
+            }.items():
+                setattr(self.identity, attribute, self.fields[label].get().strip())
+
+            self.identity.languages_spoken = [
+                item.strip()
+                for item in self.fields["Languages Spoken"].get().split(",")
+                if item.strip()
             ]
-
-            for label in list_fields:
-
-                attribute = {
-                    "Personality Traits": "personality_traits",
-                    "Ideals": "ideals",
-                    "Bonds": "bonds",
-                    "Flaws": "flaws",
-                    "Languages Spoken": "languages_spoken",
-                }[label]
-
-                setattr(
-                    self.identity,
-                    attribute,
-                    [
-                        item.strip()
-                        for item in self.fields[label].get().split(",")
-                        if item.strip()
-                    ]
-                )
 
             # Attributes
             for attribute, variable in self.attributes.items():

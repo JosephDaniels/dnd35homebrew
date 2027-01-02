@@ -56,6 +56,14 @@ class Dnd35CharacterCreatorApp(tk.Tk):
 
         tk.Button(
             self,
+            text="Load Character",
+            command=self.load_character,
+            width=20,
+            height=2
+        ).pack(pady=10)
+
+        tk.Button(
+            self,
             text="Exit",
             command=self.quit,
             width=20,
@@ -70,14 +78,7 @@ class Dnd35CharacterCreatorApp(tk.Tk):
 
     def open_character_creator(self, ruleset):
 
-        if ruleset == "generic":
-            GenericCharacterWindow(
-                self,
-                creator_name=getattr(self, "current_user_name", None),
-                creator_id=getattr(self, "current_user_id", None)
-            )
-
-        elif ruleset == "dnd35_homebrew":
+        if ruleset == "dnd35_homebrew":
             NewCharacterWindow(self)
 
         else:

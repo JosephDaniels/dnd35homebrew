@@ -15,7 +15,7 @@ class Roll_Attributes_Window(tk.Toplevel):
         self.master = master
         self.character = character
         self.title("Roll for Attributes")
-        self.geometry("400x400")
+        self.minsize(400, 400)
         self.configure(bg="#1e1e1e")
 
         self.stats = ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]

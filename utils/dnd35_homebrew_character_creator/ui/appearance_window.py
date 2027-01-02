@@ -1,27 +1,25 @@
 import tkinter as tk
 from tkinter import messagebox
-from ui.character_editor_window import CharacterEditorWindow
-from ui.ideals_window import IdealsWindow
+from utils.dnd35_homebrew_character_creator.ui.ideals_window import IdealsWindow
 
 class AppearanceWindow(tk.Toplevel):
     def __init__(self, master, character):
         super().__init__(master)
         self.master = master
         self.character = character
-        self.identity = character.identity
         self.title("Appearance")
-        self.geometry("500x600")
+        self.minsize(500, 600)
         self.configure(bg="#1e1e1e")
 
         self.fields = {
-            "Eye Colour": tk.StringVar(value=self.identity.eye_colour),
-            "Hair Colour": tk.StringVar(value=self.identity.hair_colour),
-            "Skin Colour": tk.StringVar(value=self.identity.skin_colour),
-            "Height": tk.StringVar(value=self.identity.height),
-            "Weight": tk.StringVar(value=self.identity.weight),
-            "Build": tk.StringVar(value=self.identity.build),
-            "Notable Marks": tk.StringVar(value=self.identity.notable_marks),
-            "Description": tk.StringVar(value=self.identity.description)
+            "Eye Colour": tk.StringVar(value=self.character.eye_colour),
+            "Hair Colour": tk.StringVar(value=self.character.hair_colour),
+            "Skin Colour": tk.StringVar(value=self.character.skin_colour),
+            "Height": tk.StringVar(value=self.character.height or ""),
+            "Weight": tk.StringVar(value=self.character.weight or ""),
+            "Build": tk.StringVar(value=self.character.build),
+            "Notable Marks": tk.StringVar(value=self.character.notable_marks),
+            "Description": tk.StringVar(value=self.character.description)
         }
 
         for label_text, var in self.fields.items():
@@ -65,14 +63,14 @@ class AppearanceWindow(tk.Toplevel):
         tk.Button(self, text="Continue to Ideals", command=self.finish).pack(pady=20)
 
     def finish(self):
-        self.identity.eye_colour = self.fields["Eye Colour"].get()
-        self.identity.hair_colour = self.fields["Hair Colour"].get()
-        self.identity.skin_colour = self.fields["Skin Colour"].get()
-        self.identity.height = self.fields["Height"].get()
-        self.identity.weight = self.fields["Weight"].get()
-        self.identity.build = self.fields["Build"].get()
-        self.identity.notable_marks = self.fields["Notable Marks"].get()
-        self.identity.description = self.fields["Description"].get()
+        self.character.eye_colour = self.fields["Eye Colour"].get()
+        self.character.hair_colour = self.fields["Hair Colour"].get()
+        self.character.skin_colour = self.fields["Skin Colour"].get()
+        self.character.height = self.fields["Height"].get()
+        self.character.weight = self.fields["Weight"].get()
+        self.character.build = self.fields["Build"].get()
+        self.character.notable_marks = self.fields["Notable Marks"].get()
+        self.character.description = self.fields["Description"].get()
 
         self.destroy()
         IdealsWindow(self.master, self.character)

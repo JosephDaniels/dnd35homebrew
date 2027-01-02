@@ -207,7 +207,7 @@ class CharacterSelectionWindow(tk.Toplevel):
                         "name",
                         identity.get("name", file_path.stem)
                     ),
-                    "race": identity.get("race") or "N/A",
+                    "race": data.get("race") or identity.get("race") or "N/A",
                     "class": ", ".join(class_names) if class_names else "Generic",
                     "level": total_level if total_level else "N/A",
                     "ruleset": data.get("ruleset") or "Unknown"

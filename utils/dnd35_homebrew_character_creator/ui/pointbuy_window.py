@@ -45,7 +45,7 @@ class Point_Buy_Window(tk.Toplevel):
     def cost(self, score):
         if score <= 13:
             return score - 8
-        return 5 + 2 * (score - 14)
+        return 7 + 2 * (score - 14)
 
     def adjust_stat(self, stat, delta):
         current = self.stat_vars[stat].get()

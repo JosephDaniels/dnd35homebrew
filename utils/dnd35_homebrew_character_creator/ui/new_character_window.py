@@ -1,7 +1,6 @@
 import tkinter as tk
 from tkinter import messagebox
 
-from models.npc.name_generator import generate_name
 from utils.dnd35_homebrew_character_creator.ui.class_race_gender_window import ClassRaceGenderWindow
 
 try:
@@ -15,7 +14,7 @@ class NewCharacterWindow(tk.Toplevel):
         super().__init__(master)
         self.master = master
         self.title("New Character Setup")
-        self.geometry("450x250")
+        self.minsize(450, 250)
         self.configure(bg="#1e1e1e")
 
         self.character_data = {

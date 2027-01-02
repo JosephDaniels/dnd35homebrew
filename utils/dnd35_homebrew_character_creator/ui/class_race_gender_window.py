@@ -2,17 +2,11 @@ import os
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from models.character.races import * ## Include import character relevant CONSTANTS!! blinge
+from models.character.races import ALL_CHARACTER_RACES
+from models.character.dnd35homebrew.character import Dnd35HomebrewCharacter
+from utils.dnd35_homebrew_character_creator.ui.roll_or_pointbuy import Roll_or_Point_Buy_Prompt
 
-import sys
-# Add the project root (the folder containing 'src') to sys.path
-current_file = os.path.abspath(__file__)
-project_root = os.path.abspath(os.path.join(current_file, "../../.."))
-if project_root not in sys.path:
-    sys.path.insert(0, project_root)
-from models.character import Dnd35HomebrewCharacter
-
-from ui.roll_or_pointbuy import Roll_or_Point_Buy_Prompt
+project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
 class ClassRaceGenderWindow(tk.Toplevel):
     def __init__(self, master, full_name):
@@ -20,7 +14,7 @@ class ClassRaceGenderWindow(tk.Toplevel):
         self.master = master
         self.full_name = full_name
         self.title("Choose Class, Race, and Gender")
-        self.geometry("450x300")
+        self.minsize(450, 300)
         self.configure(bg="#1e1e1e")
 
         self.class_var = tk.StringVar()
@@ -28,11 +22,11 @@ class ClassRaceGenderWindow(tk.Toplevel):
         self.gender_var = tk.StringVar()
 
         tk.Label(self, text="Choose your class:", bg="#1e1e1e", fg="white").pack(pady=(10, 0))
-        print("Class values:", self.class_combo["values"])
-        if not self.class_combo["values"]:
-            raise RuntimeError("No classes loaded. Check the class data path.")
         self.class_combo = ttk.Combobox(self, textvariable=self.class_var, values=self.get_class_names(), state="readonly")
-        self.class_combo.current(0)
+        if not self.class_combo["values"]:
+            messagebox.showerror("Error", "No class files found in data/dnd_classes.")
+        else:
+            self.class_combo.current(0)
         self.class_combo.pack()
 
         tk.Label(self, text="Choose your race:", bg="#1e1e1e", fg="white").pack(pady=(10, 0))
@@ -73,16 +67,8 @@ class ClassRaceGenderWindow(tk.Toplevel):
             return
 
         char = Dnd35HomebrewCharacter(self.full_name)
-        # Ensure identity exists and has the fields we need
-        if not hasattr(char, "identity") or char.identity is None:
-            from models.character.shared.identity import CharacterIdentity
-            char.identity = CharacterIdentity()
-
-        char.identity.full_name = self.full_name
-        char.identity.name = self.full_name
-        char.identity.race = race
-        char.identity.gender = gender
-        char.name = self.full_name
+        char.race = race
+        char.gender = gender
 
         class_key = class_name.lower()
         try:
