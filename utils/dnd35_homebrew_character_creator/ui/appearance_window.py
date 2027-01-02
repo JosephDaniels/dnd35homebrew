@@ -7,6 +7,7 @@ class AppearanceWindow(tk.Toplevel):
         super().__init__(master)
         self.master = master
         self.character = character
+        character.set_starting_hp()
         self.title("Appearance")
         self.minsize(500, 600)
         self.configure(bg="#1e1e1e")

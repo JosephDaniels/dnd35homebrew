@@ -277,26 +277,25 @@ def test_damage_adds_wounded_condition(character):
 
 
 def test_damage_causes_dying_state(character):
-    character.damage(20)
+    character.damage(25)
 
-    assert character.is_alive is False
-    assert character._is_dead is True
+    assert character.is_alive is True
+    assert character.check_dead() is False
     assert character.has_condition("dying")
 
 
 def test_healing_removes_dying_state(character):
-    character.damage(20)
-    character.heal(5)
+    character.damage(25)
+    character.heal(10)
 
-    assert character.is_alive is True
-    assert character._is_dead is False
+    assert character.hp_current == 5
     assert not character.has_condition("dying")
 
 
 def test_is_conscious(character):
     assert character.is_conscious() is True
 
-    character.damage(20)
+    character.damage(21)
 
     assert character.is_conscious() is False
 

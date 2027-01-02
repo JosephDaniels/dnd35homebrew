@@ -67,6 +67,10 @@ class ClassRaceGenderWindow(tk.Toplevel):
             return
 
         char = Dnd35HomebrewCharacter(self.full_name)
+        parts = self.full_name.replace(",", " ").split()
+        char.first_name = parts[0]
+        char.last_name = parts[-1] if len(parts) > 1 else ""
+        char.middle_name = " ".join(parts[1:-1])
         char.race = race
         char.gender = gender
 

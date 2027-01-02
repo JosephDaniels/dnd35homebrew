@@ -1,10 +1,14 @@
+import ast
 import os
+import re
 import sys
 import csv
 import uuid
 import json
 import tempfile
+from dataclasses import asdict, is_dataclass
 from datetime import date, datetime
+from enum import Enum
 
 PROJECT_ROOT = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "..")
@@ -16,7 +20,7 @@ from models.character.dnd35srd.class_progression import ClassProgression
 from models.character.dnd35srd.character_skills import CharacterSkills
 from models.character.physical_status import PhysicalStatus
 from models.character.dnd35homebrew.mental_status import MentalStatus
-from models.character.dnd35homebrew.reputation import ReputationTracker
+from models.character.dnd35homebrew.reputation import Reputation, ReputationTracker
 
 """
 D&D 3.5e Homebrew character sheet.
@@ -39,6 +43,14 @@ _SPECIAL_SKIP = {
     "class_progression", "skills",
     "physical_status", "mental_status", "reputation_tracker",
 }
+
+# Hit die per class (3.5e SRD)
+HIT_DICE = {
+    "barbarian": 12, "fighter": 10, "paladin": 10, "cleric": 8, "druid": 8,
+    "monk": 8, "ranger": 8, "rogue": 6, "bard": 6, "sorcerer": 4, "wizard": 4,
+}
+DEATH_HP = -10
+ADULT_AGE = 18
 
 
 class Dnd35HomebrewCharacter:
@@ -78,6 +90,8 @@ class Dnd35HomebrewCharacter:
         self.flaws = ""
         self.languages_spoken = []
         self.public_history = ""
+        self.private_history = ""
+        self.history = ""
 
         # campaign / ownership
         self.campaign = None
@@ -97,6 +111,7 @@ class Dnd35HomebrewCharacter:
 
         # ---------------- D&D rules ----------------
         self.ruleset = "3.5e Homebrew"
+        self.hardcore = False
         self.class_progression = ClassProgression()
         self.skills = CharacterSkills()
 
@@ -111,9 +126,7 @@ class Dnd35HomebrewCharacter:
         self.conditions = []
 
         # health / status
-        self.is_alive = True
         self.is_dead = False
-        self._is_dead = False
         self.physical_status = PhysicalStatus()
         self.mental_status = MentalStatus()
 
@@ -141,8 +154,28 @@ class Dnd35HomebrewCharacter:
 
     def __repr__(self):
         cur, mx = self.hp
-        return (f"<player {self.name} HP {int(round(cur))}/{int(round(mx))} "
-                f"AC {self.ac}>")
+        cur_s = "?" if cur is None else int(round(cur))
+        mx_s = "?" if mx is None else int(round(mx))
+        return f"<player {self.name} HP {cur_s}/{mx_s} AC {self.ac}>"
+
+    # ------------------------------------------------------------------
+    # life and death
+    # ------------------------------------------------------------------
+    @property
+    def is_alive(self):
+        return not self.is_dead
+
+    @is_alive.setter
+    def is_alive(self, value):
+        self.is_dead = not value
+
+    @property
+    def _is_dead(self):
+        return self.is_dead
+
+    @_is_dead.setter
+    def _is_dead(self, value):
+        self.is_dead = bool(value)
 
     # ------------------------------------------------------------------
     # paths
@@ -321,19 +354,15 @@ class Dnd35HomebrewCharacter:
         return out or [{"name": "Unarmed", "dmg": "1d3", "bonus": 0}]
 
     def is_conscious(self):
-        if not self.is_alive:
-            return False
         cur = self.hp_current
-        if cur is None:
+        if self.is_dead or cur is None:
             return False
         nonlethal = getattr(self.physical_status, "nonlethal_damage", 0.0) or 0.0
-        return cur > nonlethal
+        return cur >= 0 and nonlethal <= cur
 
     def check_dead(self):
         cur = self.hp_current
-        if cur is None:
-            return False
-        return cur <= -10 or self._is_dead
+        return self.is_dead or (cur is not None and cur <= DEATH_HP)
 
     def damage(self, amount):
         if amount <= 0:
@@ -346,34 +375,63 @@ class Dnd35HomebrewCharacter:
             amount -= absorbed
         if amount > 0:
             # floor at -10 (3.5e dead threshold)
-            self.physical_status.current_health = max(-10, cur - amount)
-
-        cur_now = self.hp_current
-        if cur_now <= 0:
-            self.is_alive = False
-            self._is_dead = True
-            self.remove_condition("wounded")
-            self.add_condition("dying")
-        elif cur_now <= (self.hp_max or 0) // 2:
-            self.add_condition("wounded")
+            self.physical_status.current_health = max(DEATH_HP, cur - amount)
+        self.update_health_state()
 
     def heal(self, amount):
-        if amount <= 0:
+        """Heal a living character. The dead need resurrect()."""
+        if amount <= 0 or self.check_dead():
             return
         cur = getattr(self.physical_status, "current_health", 0.0) or 0.0
         mx = self.hp_max or 0
-        new_cur = min(mx, cur + amount)
-        self.physical_status.current_health = new_cur
-        if new_cur > 0:
-            self.is_alive = True
-            self._is_dead = False
-            self.remove_condition("dying")
-            if new_cur <= mx // 2:
-                self.add_condition("wounded")
-            else:
-                self.remove_condition("wounded")
+        self.physical_status.current_health = min(mx, cur + amount)
+        self.update_health_state()
 
+    def resurrect(self, hit_points=1):
+        self.is_dead = False
+        self.physical_status.current_health = min(self.hp_max or hit_points, max(1, hit_points))
+        self.update_health_state()
 
+    def update_health_state(self):
+        """3.5e: 0 is disabled, -1 to -9 is dying, -10 is dead."""
+        cur = getattr(self.physical_status, "current_health", None)
+        if cur is None:
+            return
+        for cond in ("wounded", "disabled", "dying"):
+            self.remove_condition(cond)
+        if cur <= DEATH_HP:
+            self.is_dead = True
+        if self.is_dead:
+            return
+        if cur < 0:
+            self.add_condition("dying")
+        elif cur == 0:
+            self.add_condition("disabled")
+        elif cur <= (self.hp_max or 0) // 2:
+            self.add_condition("wounded")
+
+    def starting_hp(self):
+        """Max hit die plus Constitution modifier for a first-level character."""
+        classes = list(self.class_progression.keys())
+        con = self.ability_mod("CON")
+        if not classes or classes[0] not in HIT_DICE or con is None:
+            return None
+        return max(1, HIT_DICE[classes[0]] + con)
+
+    def set_starting_hp(self):
+        hp = self.starting_hp()
+        if hp is not None:
+            self.hp_max = hp
+            self.hp_current = hp
+
+    def is_minor(self):
+        return isinstance(self.age, int) and self.age < ADULT_AGE
+
+    def enforce_age_limits(self):
+        """Adult-only stats stay at zero for characters under 18."""
+        if self.is_minor():
+            self.physical_status.libido = 0
+            self.mental_status.arousal = 0
 
     # ------------------------------------------------------------------
     # conditions / equipment
@@ -465,8 +523,8 @@ class Dnd35HomebrewCharacter:
 
         if self.hp_current is None:
             problems.append("hp_current unset (physical_status.current_health)")
-        elif isinstance(self.hp_current, (int, float)) and self.hp_max:
-            if self.hp_current > self.hp_max:
+        elif isinstance(self.physical_status.current_health, (int, float)) and self.hp_max:
+            if self.physical_status.current_health > self.hp_max:
                 problems.append("hp_current exceeds hp_max")
 
         if self.class_progression:
@@ -491,23 +549,46 @@ class Dnd35HomebrewCharacter:
     # ------------------------------------------------------------------
     # save / load (atomic)
     # ------------------------------------------------------------------
+    def _default_save_path(self):
+        """A safe file name that never overwrites a different character."""
+        stem = re.sub(r"[^\w\-]+", "_", self.name.strip().lower()).strip("_") or "unnamed"
+        d = self._character_sheet_dir()
+        path = os.path.join(d, stem + ".json")
+        if os.path.exists(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    same = json.load(f).get("character_id") == self.character_id
+            except (OSError, ValueError, AttributeError):
+                same = False
+            if not same:
+                path = os.path.join(d, f"{stem}_{self.character_id[:8]}.json")
+        return path
+
+    @staticmethod
+    def _json_default(value):
+        if is_dataclass(value):
+            return asdict(value)
+        if isinstance(value, Enum):
+            return value.value
+        return str(value)
+
     def save_to_json(self, filepath=None):
         self.date_modified = str(date.today())
+        self.enforce_age_limits()
 
         if filepath is None:
-            d = self._character_sheet_dir()
-            os.makedirs(d, exist_ok=True)
-            filepath = os.path.join(d, self.name.lower().replace(" ", "_") + ".json")
-        else:
-            os.makedirs(os.path.dirname(os.path.abspath(filepath)), exist_ok=True)
+            filepath = getattr(self, "_filepath", None) or self._default_save_path()
+        os.makedirs(os.path.dirname(os.path.abspath(filepath)), exist_ok=True)
 
-        special = _SPECIAL_SKIP | {"relationships"}
+        special = _SPECIAL_SKIP | {"relationships", "_filepath"}
         data = {k: v for k, v in self.__dict__.items() if k not in special}
+        data["is_alive"] = self.is_alive
         data["class_progression"] = self.class_progression.to_dict()
         data["skills"] = self.skills.to_dict()
         data["physical_status"] = self.physical_status.__dict__
         data["mental_status"] = self.mental_status.__dict__
         data["reputation_tracker"] = self.reputation_tracker.reputations
+        data["faction_relations"] = self.reputation_tracker.faction_relations
         data["relationships"] = self.relationships
 
         tmp = None
@@ -518,10 +599,12 @@ class Dnd35HomebrewCharacter:
                 suffix=".tmp", delete=False
             ) as f:
                 tmp = f.name
-                json.dump(data, f, indent=4, ensure_ascii=False, default=str)
+                json.dump(data, f, indent=4, ensure_ascii=False,
+                          default=self._json_default)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp, filepath)
+            self._filepath = filepath
         except Exception:
             if tmp and os.path.exists(tmp):
                 os.remove(tmp)
@@ -532,7 +615,9 @@ class Dnd35HomebrewCharacter:
     def from_json(cls, filepath):
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return cls.from_dict(data)
+        character = cls.from_dict(data)
+        character._filepath = filepath
+        return character
 
     @classmethod
     def from_dict(cls, data):
@@ -549,6 +634,12 @@ class Dnd35HomebrewCharacter:
             data["name"] = old_full
 
         character = cls(data.get("name", "Unnamed Character"))
+
+        # Old saves carried three life/death flags; is_dead is now the only one.
+        data.pop("_is_dead", None)
+        data.pop("is_alive", None)
+        data.pop("_filepath", None)
+        faction_relations = data.pop("faction_relations", None)
 
         for key, value in data.items():
             if key in _SPECIAL_SKIP:
@@ -580,12 +671,41 @@ class Dnd35HomebrewCharacter:
                 setattr(character.mental_status, k, v)
 
         if isinstance(data.get("reputation_tracker"), dict):
-            character.reputation_tracker.reputations = data["reputation_tracker"]
+            reputations = {}
+            for faction, value in data["reputation_tracker"].items():
+                if isinstance(value, dict):
+                    reputations[faction] = Reputation(**value)
+                elif isinstance(value, Reputation):
+                    reputations[faction] = value
+                else:
+                    reputations[faction] = cls._parse_old_reputation(faction, value)
+            character.reputation_tracker.reputations = reputations
 
-        if "is_dead" in data:
-            character._is_dead = bool(data["is_dead"])
+        if isinstance(faction_relations, dict):
+            character.reputation_tracker.faction_relations = faction_relations
+
+        cur = character.physical_status.current_health
+        if cur is not None and cur <= DEATH_HP:
+            character.is_dead = True
 
         return character
+
+    @staticmethod
+    def _parse_old_reputation(faction, value):
+        """Recover reputations that older saves wrote out as plain text."""
+        rep = Reputation(faction_name=faction)
+        found = re.search(r"score=(-?\d+), standing='(\w+)'", str(value))
+        if found:
+            rep.score, rep.standing = int(found[1]), found[2]
+            notes = re.search(r"notes=(\[.*\])\)$", str(value))
+            if notes:
+                try:
+                    rep.notes = list(ast.literal_eval(notes[1]))
+                except (ValueError, SyntaxError):
+                    rep.notes = [notes[1]]
+        else:
+            rep.notes = [str(value)]
+        return rep
 
     @staticmethod
     def upgrade_schema(data):

@@ -105,9 +105,6 @@ class ClassProgression:
     def __setitem__(self, class_name, level):
         self.set_level(class_name, level)
 
-    def __contains__(self, class_name):
-        return class_name in self.levels
-
     def __len__(self):
         return len(self.levels)
 
